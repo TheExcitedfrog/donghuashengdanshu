@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>手势圣诞树</title>
+    <style>
+      :root {
+        --bg1: #0a1a2a;
+        --bg2: #123a4f;
+        --glow: #ffe07a;
+        --accent: #ff5a5f;
+        --text: #f3f6f7;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: "Avenir Next", "Segoe UI", sans-serif;
+        background: radial-gradient(circle at 20% 20%, #1c4d6b, var(--bg1)),
+          radial-gradient(circle at 80% 10%, #2b6b7e, transparent 55%),
+          linear-gradient(160deg, var(--bg2), #061018 65%);
+        color: var(--text);
+        min-height: 100vh;
+        overflow: hidden;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      canvas {
+        display: block;
+      }
+      .hud {
+        position: fixed;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        background: rgba(8, 16, 24, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        backdrop-filter: blur(6px);
+      }
+      .hud span {
+        font-size: 14px;
+        letter-spacing: 0.4px;
+      }
+      button {
+        background: linear-gradient(120deg, var(--glow), #ffd2a6);
+        color: #1a1a1a;
+        border: none;
+        padding: 10px 18px;
+        border-radius: 999px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #status {
+        font-weight: 600;
+        color: var(--glow);
+      }
+      #gesture {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      video {
+        position: fixed;
+        right: 12px;
+        top: 12px;
+        width: 120px;
+        height: 160px;
+        border-radius: 12px;
+        object-fit: cover;
+        opacity: 0.7;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      @media (max-width: 600px) {
+        .hud {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        video {
+          width: 96px;
+          height: 128px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <video id="input-video" playsinline muted></video>
+    <div class="hud">
+      <span id="status">等待启动</span>
+      <span>手势模式: <span id="gesture">—</span></span>
+      <button id="start">启动摄像头</button>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script type="module">
+      import * as THREE from "https://unpkg.com/three@0.158.0/build/three.module.js";
+
+      const stage = document.querySelector("#stage");
+      const statusEl = document.querySelector("#status");
+      const gestureEl = document.querySelector("#gesture");
+      const startBtn = document.querySelector("#start");
+      const videoEl = document.querySelector("#input-video");
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(
+        50,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        100
+      );
+      camera.position.set(0, 1.8, 6.5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      stage.appendChild(renderer.domElement);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 0.85);
+      scene.add(ambient);
+      const spot = new THREE.SpotLight(0xfff1c1, 1.6, 24, Math.PI / 6, 0.35);
+      spot.position.set(3, 6, 4);
+      scene.add(spot);
+      const rim = new THREE.PointLight(0xffd27a, 1.2, 12);
+      rim.position.set(-3, 2, -2);
+      scene.add(rim);
+
+      const group = new THREE.Group();
+      scene.add(group);
+
+      function buildTree() {
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.25, 0.35, 1.2, 18),
+          new THREE.MeshStandardMaterial({ color: 0x6b3e20 })
+        );
+        trunk.position.y = -1.2;
+        group.add(trunk);
+
+        const colors = [0x0f8d3c, 0x10a053, 0x16b866];
+        for (let i = 0; i < 3; i += 1) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(1.6 - i * 0.35, 2, 32),
+            new THREE.MeshStandardMaterial({
+              color: colors[i],
+              roughness: 0.6,
+              metalness: 0.1,
+            })
+          );
+          cone.position.y = -0.2 + i * 1.1;
+          group.add(cone);
+        }
+
+        const ornamentMaterial = new THREE.MeshStandardMaterial({
+          color: 0xff5a5f,
+          metalness: 0.7,
+          roughness: 0.2,
+        });
+        for (let i = 0; i < 18; i += 1) {
+          const ball = new THREE.Mesh(
+            new THREE.SphereGeometry(0.12, 16, 16),
+            ornamentMaterial.clone()
+          );
+          ball.material.color.setHSL(i / 18, 0.7, 0.6);
+          const radius = 0.7 + (i % 3) * 0.35;
+          const angle = (i / 18) * Math.PI * 6;
+          ball.position.set(
+            Math.cos(angle) * radius,
+            -0.1 + (i % 6) * 0.35,
+            Math.sin(angle) * radius
+          );
+          group.add(ball);
+        }
+
+        const star = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.25, 0),
+          new THREE.MeshStandardMaterial({
+            color: 0xffe07a,
+            emissive: 0xffcc4d,
+            emissiveIntensity: 0.9,
+          })
+        );
+        star.position.y = 2.4;
+        group.add(star);
+
+        const starHalo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.45, 0.05, 16, 60),
+          new THREE.MeshStandardMaterial({
+            color: 0xffd36a,
+            emissive: 0xffb54d,
+            emissiveIntensity: 1.1,
+          })
+        );
+        starHalo.rotation.x = Math.PI / 2;
+        starHalo.position.y = 2.4;
+        group.add(starHalo);
+      }
+
+      buildTree();
+
+      const glitterGroup = new THREE.Group();
+      group.add(glitterGroup);
+
+      function buildGlitter() {
+        const particleCount = 420;
+        const positions = new Float32Array(particleCount * 3);
+        const sizes = new Float32Array(particleCount);
+        for (let i = 0; i < particleCount; i += 1) {
+          const layer = i / particleCount;
+          const radius = 0.3 + layer * 1.2;
+          const angle = layer * Math.PI * 10;
+          const y = -0.6 + layer * 3.2 + (Math.random() - 0.5) * 0.4;
+          positions[i * 3] = Math.cos(angle) * radius;
+          positions[i * 3 + 1] = y;
+          positions[i * 3 + 2] = Math.sin(angle) * radius;
+          sizes[i] = 0.6 + Math.random() * 1.4;
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
+
+        const material = new THREE.PointsMaterial({
+          color: 0xffd36a,
+          size: 0.06,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+
+        const points = new THREE.Points(geometry, material);
+        glitterGroup.add(points);
+      }
+
+      function buildRings() {
+        const ringMaterial = new THREE.MeshStandardMaterial({
+          color: 0xffd36a,
+          emissive: 0xffc25a,
+          emissiveIntensity: 0.9,
+          metalness: 0.6,
+          roughness: 0.2,
+        });
+        for (let i = 0; i < 3; i += 1) {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(1.1 - i * 0.2, 0.03, 16, 90),
+            ringMaterial.clone()
+          );
+          ring.rotation.x = Math.PI / 2 + i * 0.25;
+          ring.position.y = 0.4 + i * 0.6;
+          ring.userData.spin = (i + 1) * 0.004;
+          glitterGroup.add(ring);
+        }
+      }
+
+      buildGlitter();
+      buildRings();
+
+      let mode = "idle";
+      let rotationSpeed = 0.005;
+      let targetScale = 1;
+      let wobble = 0;
+      let glitterSpin = 0;
+
+      function updateMode(newMode) {
+        if (mode === newMode) return;
+        mode = newMode;
+        gestureEl.textContent = newMode;
+      }
+
+      function animate() {
+        group.rotation.y += rotationSpeed;
+        group.rotation.x = Math.sin(wobble) * 0.05;
+        group.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.06);
+        wobble += 0.02;
+        glitterSpin += rotationSpeed * 0.6;
+        glitterGroup.rotation.y = glitterSpin;
+        glitterGroup.rotation.z = Math.sin(wobble * 0.7) * 0.08;
+        glitterGroup.children.forEach((child) => {
+          if (child.userData.spin) {
+            child.rotation.z += child.userData.spin;
+          }
+        });
+        renderer.render(scene, camera);
+        requestAnimationFrame(animate);
+      }
+      animate();
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function fingerExtended(landmarks, tip, pip) {
+        return landmarks[tip].y < landmarks[pip].y;
+      }
+
+      function classifyGesture(landmarks) {
+        const index = fingerExtended(landmarks, 8, 6);
+        const middle = fingerExtended(landmarks, 12, 10);
+        const ring = fingerExtended(landmarks, 16, 14);
+        const pinky = fingerExtended(landmarks, 20, 18);
+
+        const extendedCount = [index, middle, ring, pinky].filter(Boolean).length;
+
+        if (extendedCount === 4) return "open";
+        if (extendedCount === 0) return "fist";
+        if (index && middle && !ring && !pinky) return "peace";
+        return "wave";
+      }
+
+      function applyGesture(landmarks) {
+        const gesture = classifyGesture(landmarks);
+        updateMode(gesture);
+
+        const wrist = landmarks[0];
+        const middleTip = landmarks[12];
+        const handSize = Math.min(1, Math.max(0.3, middleTip.z * -2 + 0.6));
+        const speedBoost = (1 - handSize) * 0.02;
+
+        if (gesture === "open") {
+          targetScale = 1.15;
+          rotationSpeed = 0.004 + speedBoost;
+        } else if (gesture === "fist") {
+          targetScale = 0.85;
+          rotationSpeed = 0.02 + speedBoost;
+        } else if (gesture === "peace") {
+          targetScale = 1;
+          rotationSpeed = 0.01 + speedBoost;
+        } else {
+          targetScale = 1;
+          rotationSpeed = 0.008 + speedBoost;
+        }
+      }
+
+      let hands;
+      let cameraStream;
+
+      function initHands() {
+        hands = new window.Hands({
+          locateFile: (file) =>
+            `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+        });
+        hands.setOptions({
+          maxNumHands: 1,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.6,
+          modelComplexity: 1,
+          selfieMode: true,
+        });
+        hands.onResults((results) => {
+          if (results.multiHandLandmarks && results.multiHandLandmarks[0]) {
+            applyGesture(results.multiHandLandmarks[0]);
+            statusEl.textContent = "识别中";
+          } else {
+            statusEl.textContent = "未检测到手势";
+            gestureEl.textContent = "—";
+          }
+        });
+      }
+
+      async function startCamera() {
+        statusEl.textContent = "正在启动摄像头…";
+        initHands();
+        cameraStream = new window.Camera(videoEl, {
+          onFrame: async () => {
+            await hands.send({ image: videoEl });
+          },
+          width: 640,
+          height: 480,
+        });
+        cameraStream.start();
+      }
+
+      startBtn.addEventListener("click", () => {
+        startBtn.disabled = true;
+        startCamera().catch((err) => {
+          statusEl.textContent = "摄像头不可用";
+          startBtn.disabled = false;
+          console.error(err);
+        });
+      });
+    </script>
+  </body>
+</html>
